@@ -41,6 +41,11 @@ Configuration is done via environment variables. The only command-line argument 
 > [!NOTE]
 > You cannot provide both `QDRANT_URL` and `QDRANT_LOCAL_PATH` at the same time.
 
+> [!TIP]
+> Include the port in `QDRANT_URL`. Without one, the client uses Qdrant's default port 6333, even for `https` URLs.
+> If Qdrant listens on another port, or sits behind a reverse proxy, use that port, for example
+> `http://localhost:7000` or `https://myhost.com:443/qdrant`.
+
 | Name                     | Description                                                         | Default Value                                                     |
 |--------------------------|---------------------------------------------------------------------|-------------------------------------------------------------------|
 | `QDRANT_URL`             | URL of the Qdrant server                                            | None                                                              |
