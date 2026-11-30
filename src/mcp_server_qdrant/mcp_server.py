@@ -178,6 +178,11 @@ class QdrantMCPServer(FastMCP):
                     entry, collection_name=collection_name
                 )
             except Exception as error:
+                message = self.qdrant_connector.connection_error_message(error)
+                if message:
+                    raise ToolError(
+                        f"Error calling tool 'qdrant-store': {message}"
+                    ) from error
                 if str(error):
                     raise
                 raise ToolError(
@@ -218,6 +223,11 @@ class QdrantMCPServer(FastMCP):
                     score_threshold=self.qdrant_settings.score_threshold,
                 )
             except Exception as error:
+                message = self.qdrant_connector.connection_error_message(error)
+                if message:
+                    raise ToolError(
+                        f"Error calling tool 'qdrant-find': {message}"
+                    ) from error
                 if str(error):
                     raise
                 raise ToolError(
