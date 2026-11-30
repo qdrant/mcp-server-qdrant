@@ -36,7 +36,15 @@ It acts as a semantic memory layer on top of the Qdrant database.
 
 ## Environment Variables
 
-The configuration of the server is done using environment variables:
+Configuration is done via environment variables. The only command-line argument is `--transport`, used to select the [transport protocol](#transport-protocols).
+
+> [!NOTE]
+> You cannot provide both `QDRANT_URL` and `QDRANT_LOCAL_PATH` at the same time.
+
+> [!TIP]
+> Include the port in `QDRANT_URL`. Without one, the client uses Qdrant's default port 6333, even for `https` URLs.
+> If Qdrant listens on another port, or sits behind a reverse proxy, use that port, for example
+> `http://localhost:7000` or `https://myhost.com:443/qdrant`.
 
 | Name                     | Description                                                         | Default Value                                                     |
 |--------------------------|---------------------------------------------------------------------|-------------------------------------------------------------------|
@@ -48,27 +56,26 @@ The configuration of the server is done using environment variables:
 | `EMBEDDING_MODEL`        | Name of the embedding model to use                                  | `sentence-transformers/all-MiniLM-L6-v2`                          |
 | `TOOL_STORE_DESCRIPTION` | Custom description for the store tool                               | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `TOOL_FIND_DESCRIPTION`  | Custom description for the find tool                                | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
-
-Note: You cannot provide both `QDRANT_URL` and `QDRANT_LOCAL_PATH` at the same time.
-
-> [!IMPORTANT]
-> Command-line arguments are not supported anymore! Please use environment variables for all configuration.
+| `QDRANT_SEARCH_LIMIT`    | Maximum number of results to return from search                     | `10`                                                              |
+| `QDRANT_READ_ONLY`       | Enable read-only mode (disables `qdrant-store` tool)                | `false`                                                           |
 
 ### FastMCP Environment Variables
 
 Since `mcp-server-qdrant` is based on FastMCP, it also supports all the FastMCP environment variables. The most
 important ones are listed below:
 
-| Environment Variable                  | Description                                               | Default Value |
-|---------------------------------------|-----------------------------------------------------------|---------------|
-| `FASTMCP_DEBUG`                       | Enable debug mode                                         | `false`       |
-| `FASTMCP_LOG_LEVEL`                   | Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) | `INFO`        |
-| `FASTMCP_HOST`                        | Host address to bind the server to                        | `127.0.0.1`   |
-| `FASTMCP_PORT`                        | Port to run the server on                                 | `8000`        |
-| `FASTMCP_WARN_ON_DUPLICATE_RESOURCES` | Show warnings for duplicate resources                     | `true`        |
-| `FASTMCP_WARN_ON_DUPLICATE_TOOLS`     | Show warnings for duplicate tools                         | `true`        |
-| `FASTMCP_WARN_ON_DUPLICATE_PROMPTS`   | Show warnings for duplicate prompts                       | `true`        |
-| `FASTMCP_DEPENDENCIES`                | List of dependencies to install in the server environment | `[]`          |
+| Environment Variable         | Description                                                     | Default Value |
+|------------------------------|-----------------------------------------------------------------|---------------|
+| `FASTMCP_LOG_LEVEL`          | Set logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)       | `INFO`        |
+| `FASTMCP_DEBUG`              | Enable debug mode                                               | `false`       |
+| `FASTMCP_HOST`               | Host address to bind the server to (SSE and HTTP transports)    | `127.0.0.1`   |
+| `FASTMCP_PORT`               | Port to run the server on (SSE and HTTP transports)             | `8000`        |
+| `FASTMCP_MASK_ERROR_DETAILS` | Hide exception details from tool error messages sent to clients | `false`       |
+
+> [!NOTE]
+> Before version 0.9.0, these settings used the `FASTMCP_SERVER_` prefix, for example `FASTMCP_SERVER_HOST`.
+> The old `FASTMCP_SERVER_HOST`, `FASTMCP_SERVER_PORT`, and `FASTMCP_SERVER_DEBUG` names still work but are deprecated
+> and will be removed in a future release. If both names are set, the new one wins.
 
 ## Installation
 
@@ -96,10 +103,14 @@ uvx mcp-server-qdrant --transport sse
 Supported transport protocols:
 
 - `stdio` (default): Standard input/output transport, might only be used by local MCP clients
-- `sse`: Server-Sent Events transport, perfect for remote clients
-- `streamable-http`: Streamable HTTP transport, perfect for remote clients, more recent than SSE
+- `sse`: Server-Sent Events transport, for clients that connect over the network
+- `streamable-http`: Streamable HTTP transport, for clients that connect over the network, more recent than SSE
 
 The default transport is `stdio` if not specified.
+
+> [!WARNING]
+> The `sse` and `streamable-http` transports don't authenticate clients: anyone who can reach the port can use
+> the tools. See [Security](#security) before exposing the server on a network.
 
 When SSE transport is used, the server will listen on the specified port and wait for incoming connections. The default
 port is 8000, however it can be changed using the `FASTMCP_PORT` environment variable.
@@ -113,14 +124,15 @@ uvx mcp-server-qdrant --transport sse
 
 ### Using Docker
 
-A Dockerfile is available for building and running the MCP server:
+A Dockerfile is available for building and running the MCP server. It builds the code in your
+checkout, with the dependency versions from `uv.lock`:
 
 ```bash
 # Build the container
 docker build -t mcp-server-qdrant .
 
 # Run the container
-docker run -p 8000:8000 \
+docker run -p 127.0.0.1:8000:8000 \
   -e FASTMCP_HOST="0.0.0.0" \
   -e QDRANT_URL="http://your-qdrant-server:6333" \
   -e QDRANT_API_KEY="your-api-key" \
@@ -129,8 +141,30 @@ docker run -p 8000:8000 \
 ```
 
 > [!TIP]
-> Please note that we set `FASTMCP_HOST="0.0.0.0"` to make the server listen on all network interfaces. This is
-> necessary when running the server in a Docker container.
+> `FASTMCP_HOST="0.0.0.0"` makes the server listen on all network interfaces, which is necessary in a container.
+> The image sets it by default; the flag above is only needed for images built before this change.
+> `-p 127.0.0.1:8000:8000` publishes the port only on your own machine. See [Security](#security) before
+> making it reachable from other machines.
+
+The container runs the SSE transport by default. For clients that start the server themselves over stdio,
+override the command:
+
+```bash
+docker run -i --rm \
+  -e QDRANT_URL="http://your-qdrant-server:6333" \
+  -e QDRANT_API_KEY="your-api-key" \
+  -e COLLECTION_NAME="your-collection" \
+  mcp-server-qdrant mcp-server-qdrant --transport stdio
+```
+
+To use local mode instead of a Qdrant server, keep the storage on a volume so it survives the container:
+`-e QDRANT_LOCAL_PATH=/data -v qdrant-data:/data`, without `QDRANT_URL` and `QDRANT_API_KEY`.
+
+> [!NOTE]
+> Set either `QDRANT_URL` or `QDRANT_LOCAL_PATH`. With neither, the server connects to `localhost:6333`,
+> which inside the container is the container itself, so tool calls fail with a connection error.
+> To reach a Qdrant running on your computer, use `QDRANT_URL="http://host.docker.internal:6333"`.
+> On Linux, also add `--add-host=host.docker.internal:host-gateway` to `docker run`.
 
 ### Installing via Smithery
 
@@ -290,7 +324,11 @@ For one-click installation, click one of the install buttons below:
 
 [![Install with UVX in VS Code](https://img.shields.io/badge/VS_Code-UVX-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22mcp-server-qdrant%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D) [![Install with UVX in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-UVX-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22mcp-server-qdrant%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D&quality=insiders)
 
-[![Install with Docker in VS Code](https://img.shields.io/badge/VS_Code-Docker-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22docker%22%2C%22args%22%3A%5B%22run%22%2C%22-p%22%2C%228000%3A8000%22%2C%22-i%22%2C%22--rm%22%2C%22-e%22%2C%22QDRANT_URL%22%2C%22-e%22%2C%22QDRANT_API_KEY%22%2C%22-e%22%2C%22COLLECTION_NAME%22%2C%22mcp-server-qdrant%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D) [![Install with Docker in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-Docker-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22docker%22%2C%22args%22%3A%5B%22run%22%2C%22-p%22%2C%228000%3A8000%22%2C%22-i%22%2C%22--rm%22%2C%22-e%22%2C%22QDRANT_URL%22%2C%22-e%22%2C%22QDRANT_API_KEY%22%2C%22-e%22%2C%22COLLECTION_NAME%22%2C%22mcp-server-qdrant%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D&quality=insiders)
+[![Install with Docker in VS Code](https://img.shields.io/badge/VS_Code-Docker-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22docker%22%2C%22args%22%3A%5B%22run%22%2C%22-i%22%2C%22--rm%22%2C%22-e%22%2C%22QDRANT_URL%22%2C%22-e%22%2C%22QDRANT_API_KEY%22%2C%22-e%22%2C%22COLLECTION_NAME%22%2C%22mcp-server-qdrant%22%2C%22mcp-server-qdrant%22%2C%22--transport%22%2C%22stdio%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D) [![Install with Docker in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-Docker-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=qdrant&config=%7B%22command%22%3A%22docker%22%2C%22args%22%3A%5B%22run%22%2C%22-i%22%2C%22--rm%22%2C%22-e%22%2C%22QDRANT_URL%22%2C%22-e%22%2C%22QDRANT_API_KEY%22%2C%22-e%22%2C%22COLLECTION_NAME%22%2C%22mcp-server-qdrant%22%2C%22mcp-server-qdrant%22%2C%22--transport%22%2C%22stdio%22%5D%2C%22env%22%3A%7B%22QDRANT_URL%22%3A%22%24%7Binput%3AqdrantUrl%7D%22%2C%22QDRANT_API_KEY%22%3A%22%24%7Binput%3AqdrantApiKey%7D%22%2C%22COLLECTION_NAME%22%3A%22%24%7Binput%3AcollectionName%7D%22%7D%7D&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantUrl%22%2C%22description%22%3A%22Qdrant+URL%22%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22qdrantApiKey%22%2C%22description%22%3A%22Qdrant+API+Key%22%2C%22password%22%3Atrue%7D%2C%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22collectionName%22%2C%22description%22%3A%22Collection+Name%22%7D%5D&quality=insiders)
+
+> [!NOTE]
+> The Docker buttons and configurations use a local image named `mcp-server-qdrant`. Build it first, as described in
+> [Using Docker](#using-docker): `docker build -t mcp-server-qdrant .`
 
 #### Manual Installation
 
@@ -332,7 +370,7 @@ Add the following JSON block to your User Settings (JSON) file in VS Code. You c
 }
 ```
 
-Or if you prefer using Docker, add this configuration instead:
+Or if you prefer using Docker, [build the image](#using-docker) and add this configuration instead:
 
 ```json
 {
@@ -360,13 +398,13 @@ Or if you prefer using Docker, add this configuration instead:
         "command": "docker",
         "args": [
           "run",
-          "-p", "8000:8000",
           "-i",
           "--rm",
           "-e", "QDRANT_URL",
           "-e", "QDRANT_API_KEY",
           "-e", "COLLECTION_NAME",
-          "mcp-server-qdrant"
+          "mcp-server-qdrant",
+          "mcp-server-qdrant", "--transport", "stdio"
         ],
         "env": {
           "QDRANT_URL": "${input:qdrantUrl}",
@@ -442,13 +480,13 @@ For workspace configuration with Docker, use this in `.vscode/mcp.json`:
       "command": "docker",
       "args": [
         "run",
-        "-p", "8000:8000",
         "-i",
         "--rm",
         "-e", "QDRANT_URL",
         "-e", "QDRANT_API_KEY",
         "-e", "COLLECTION_NAME",
-        "mcp-server-qdrant"
+        "mcp-server-qdrant",
+        "mcp-server-qdrant", "--transport", "stdio"
       ],
       "env": {
         "QDRANT_URL": "${input:qdrantUrl}",
@@ -459,6 +497,47 @@ For workspace configuration with Docker, use this in `.vscode/mcp.json`:
   }
 }
 ```
+
+## Security
+
+### Network transports have no authentication
+
+With the `sse` and `streamable-http` transports, the server doesn't check who is connecting. Anyone who can reach the
+port can call `qdrant-find` and `qdrant-store`, with the access of the server's Qdrant API key.
+
+- By default, the server listens only on `127.0.0.1` (`FASTMCP_HOST`), so only your own machine can reach it.
+- The Docker image listens on `0.0.0.0`, because a server in a container has to. Publish the port only on your own
+  machine, with `-p 127.0.0.1:8000:8000` as in [Using Docker](#using-docker).
+- Don't expose the server to the internet or a shared network. If clients need to reach it remotely, put it behind a
+  reverse proxy that requires authentication.
+
+The `stdio` transport isn't reachable over the network: only the client that started the server can talk to it.
+
+### Give the server a Qdrant API key with only the access it needs
+
+The server can do whatever its Qdrant API key allows. Qdrant supports [read-only API keys and keys limited to specific
+collections](https://qdrant.tech/documentation/security/#read-only-api-key). On Qdrant Cloud, see
+[database API keys](https://qdrant.tech/documentation/cloud/authentication/).
+
+- With `QDRANT_READ_ONLY=true`, use a read-only key, so Qdrant itself refuses writes.
+- The server creates the payload indexes for `FILTERABLE_FIELDS` itself when its key can write to the collection. With
+  a read-only key, create an index on `metadata.<field name>` for each field with a key that can write.
+- To limit the server to one collection, set `COLLECTION_NAME` and use a key scoped to that collection. A scoped key
+  can't create collections, so the collection has to exist before the first `qdrant-store`. Either:
+  - create it yourself, for example in the Qdrant Cloud console, with a vector named `fast-all-minilm-l6-v2`, size
+    `384`, and cosine distance. These match the default `EMBEDDING_MODEL`; if they don't match, the server's error
+    says which name and size it needs.
+  - or let the server create it: run it once with a full-access key and store one entry, then switch to the scoped key.
+
+### Stored text is passed to the model
+
+`qdrant-find` puts the stored text in the model's context. Anyone who can write to the collection can store text that
+tries to give the model instructions (prompt injection). If other people or tools write to a collection, treat its
+content as untrusted, and use `QDRANT_READ_ONLY=true` when the model only needs to search it.
+
+### Reporting a vulnerability
+
+See [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
@@ -483,3 +562,8 @@ Once started, open your browser to http://localhost:5173 to access the inspector
 This MCP server is licensed under the Apache License 2.0. This means you are free to use, modify, and distribute the
 software, subject to the terms and conditions of the Apache License 2.0. For more details, please see the LICENSE file
 in the project repository.
+
+## Privacy and support
+
+- [Privacy Policy](https://qdrant.tech/legal/privacy-policy/)
+- [Support](https://github.com/qdrant/mcp-server-qdrant/issues)
