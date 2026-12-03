@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.utilities.logging import get_logger
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 from qdrant_client import models
 
 from mcp_server_qdrant.common.filters import make_indexes
@@ -52,6 +52,24 @@ def _error_types(error: BaseException) -> str:
             names.append(type(current).__name__)
         current = current.__cause__ or current.__context__
     return " caused by ".join(names)
+
+
+def _metadata_from_json_string(value: Any) -> Any:
+    """Accept `metadata` sent as a JSON string of an object.
+
+    Some MCP clients, such as Claude Code and Cursor, sometimes send object
+    arguments as JSON strings: `'{"lang": "python"}'` instead of
+    `{"lang": "python"}`. Turn such a string into the object it encodes. Leave
+    anything else unchanged, so validation still rejects plain text, lists and
+    other values that aren't objects.
+    """
+    if not isinstance(value, str):
+        return value
+    try:
+        decoded = json.loads(value)
+    except ValueError:
+        return value
+    return decoded if isinstance(decoded, dict) else value
 
 
 # FastMCP is an alternative interface for declaring the capabilities
@@ -152,6 +170,7 @@ class QdrantMCPServer(FastMCP):
             # handle the optional parameter correctly.
             metadata: Annotated[
                 Metadata | None,
+                BeforeValidator(_metadata_from_json_string),
                 Field(
                     description="Extra metadata stored along with memorised information. Any json is accepted."
                 ),
