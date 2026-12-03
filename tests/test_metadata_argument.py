@@ -21,6 +21,11 @@ from mcp_server_qdrant.settings import (
 METADATA = {"lang": "python", "tags": ["a", "b"], "nested": {"year": 2026}}
 
 
+def nested(levels: int) -> str:
+    """A JSON object string nested this many levels deep: {"a":{"a":...1...}}."""
+    return '{"a":' * levels + "1" + "}" * levels
+
+
 @pytest.fixture
 def server():
     return QdrantMCPServer(
@@ -64,6 +69,15 @@ async def test_object_and_json_string_store_the_same_metadata(server, metadata):
         assert await stored_metadata(client) == METADATA
 
 
+async def test_json_string_nested_200_levels_is_accepted(server):
+    """200 levels is the parser's limit, far beyond any real metadata."""
+    async with Client(server) as client:
+        await client.call_tool(
+            "qdrant-store", {"information": "hello", "metadata": nested(200)}
+        )
+        assert await stored_metadata(client) == json.loads(nested(200))
+
+
 async def test_no_metadata_still_works(server):
     async with Client(server) as client:
         await client.call_tool("qdrant-store", {"information": "hello"})
@@ -72,7 +86,24 @@ async def test_no_metadata_still_works(server):
 
 @pytest.mark.parametrize(
     "metadata",
-    ["just a note", "[1, 2]", '"quoted"', "42", "null", "{not json", ["a"], 42],
+    [
+        "just a note",
+        "[1, 2]",
+        '"quoted"',
+        "42",
+        "null",
+        "{not json",
+        # Python's json accepts these, standard JSON doesn't.
+        '{"x": NaN}',
+        '{"x": Infinity}',
+        '{"x": -Infinity}',
+        # Nested far beyond the parser's limit of 200 levels.
+        nested(100_000),
+        nested(201),
+        ["a"],
+        42,
+    ],
+    ids=lambda value: str(value)[:20],
 )
 async def test_values_that_are_not_objects_are_still_rejected(server, metadata):
     async with Client(server) as client:

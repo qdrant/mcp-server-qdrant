@@ -8,6 +8,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.utilities.logging import get_logger
 from pydantic import BeforeValidator, Field
+from pydantic_core import from_json
 from qdrant_client import models
 
 from mcp_server_qdrant.common.filters import make_indexes
@@ -66,8 +67,12 @@ def _metadata_from_json_string(value: Any) -> Any:
     if not isinstance(value, str):
         return value
     try:
-        decoded = json.loads(value)
+        # Pydantic's parser stops at 200 levels of nesting and, with
+        # allow_inf_nan=False, rejects NaN and Infinity like standard JSON.
+        decoded = from_json(value, allow_inf_nan=False)
     except ValueError:
+        # Not standard JSON, or nested too deeply: leave the string for
+        # validation to reject.
         return value
     return decoded if isinstance(decoded, dict) else value
 
