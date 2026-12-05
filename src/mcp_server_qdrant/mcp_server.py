@@ -177,7 +177,7 @@ class QdrantMCPServer(FastMCP):
                 Metadata | None,
                 BeforeValidator(_metadata_from_json_string),
                 Field(
-                    description="Extra metadata stored along with memorised information. Any json is accepted."
+                    description="Extra metadata stored along with memorized information. Any JSON is accepted."
                 ),
             ] = None,
         ) -> str:

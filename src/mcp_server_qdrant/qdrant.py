@@ -10,7 +10,7 @@ from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
 from mcp_server_qdrant.embeddings.base import EmbeddingProvider
-from mcp_server_qdrant.settings import METADATA_PATH
+from mcp_server_qdrant.settings import DOCUMENT_PATH, METADATA_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,7 @@ class QdrantConnector:
 
         # Add to Qdrant
         vector_name = self._embedding_provider.get_vector_name()
-        payload = {"document": entry.content, METADATA_PATH: entry.metadata}
+        payload = {DOCUMENT_PATH: entry.content, METADATA_PATH: entry.metadata}
         await self._client.upsert(
             collection_name=collection_name,
             points=[
@@ -229,11 +229,13 @@ class QdrantConnector:
         results = SearchResults()
         for point in search_results.points:
             payload = point.payload or {}
-            if "document" not in payload:
+            if DOCUMENT_PATH not in payload:
                 results.skipped += 1
                 continue
             results.append(
-                Entry(content=payload["document"], metadata=payload.get("metadata"))
+                Entry(
+                    content=payload[DOCUMENT_PATH], metadata=payload.get(METADATA_PATH)
+                )
             )
         if results.skipped:
             logger.warning(
