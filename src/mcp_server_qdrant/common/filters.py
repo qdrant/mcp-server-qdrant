@@ -11,7 +11,9 @@ def make_filter(
 ) -> ArbitraryFilter:
     must_conditions = []
     must_not_conditions = []
-
+    for raw_field_name, field in filterable_fields.items():
+        if field.required and raw_field_name not in values:
+            raise ValueError(f"Field {raw_field_name} is required")
     for raw_field_name, field_value in values.items():
         if raw_field_name not in filterable_fields:
             raise ValueError(f"Field {raw_field_name} is not a filterable field")

@@ -172,3 +172,35 @@ class TestFilterableField:
             "Condition '>' is not supported for keyword field 'lang'. "
             "Supported conditions: ==, !=, any, except." in str(error.value)
         )
+        
+    def test_make_filter_rejects_omitted_required_field(self):
+        fields = {
+                  "tenant": FilterableField(
+                        name="tenant",
+                        description="Tenant ID",
+                        field_type="keyword",
+                        condition="==",
+                        required=True,
+                ),
+                "tag": FilterableField(
+                    name="tag",
+                    description="Optional tag",
+                    field_type="keyword",
+                    condition="==",
+                    required=False,
+                ),
+            }
+
+            with pytest.raises(ValueError, match="Field tenant is required"):
+                make_filter(fields, {})
+    
+            with pytest.raises(ValueError, match="Field tenant is required"):
+                make_filter(fields, {"tag": "news"})
+    
+            with pytest.raises(ValueError, match="Field tenant is required"):
+                make_filter(fields, {"tenant": None})
+    
+            result = make_filter(fields, {"tenant": "acme"})
+            assert len(result["must"]) == 1
+            assert result["must"][0]["key"] == "metadata.tenant"
+            assert result["must"][0]["match"] == {"value": "acme"}      
