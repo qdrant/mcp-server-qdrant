@@ -54,6 +54,7 @@ Configuration is done via environment variables. The only command-line argument 
 | `QDRANT_LOCAL_PATH`      | Path to the local Qdrant database (alternative to `QDRANT_URL`)     | None                                                              |
 | `EMBEDDING_PROVIDER`     | Embedding provider to use (currently only "fastembed" is supported) | `fastembed`                                                       |
 | `EMBEDDING_MODEL`        | Name of the embedding model to use                                  | `sentence-transformers/all-MiniLM-L6-v2`                          |
+| `EMBEDDING_QUERY_PREFIX` | Optional literal prefix added only to searches, never to stored documents. For instruction-based models such as `papr-ai/papr-embed-code-1-0.6b-Q` (FastEmbed 0.10+, ONNX Runtime 1.23+), set this to `Instruct: Given a code search query about a repository, retrieve the source code file that must be read or edited` followed by a newline and `Query:`. Use a fresh collection when switching models. | Empty |
 | `TOOL_STORE_DESCRIPTION` | Custom description for the store tool                               | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `TOOL_FIND_DESCRIPTION`  | Custom description for the find tool                                | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `QDRANT_SEARCH_LIMIT`    | Maximum number of results to return from search                     | `10`                                                              |

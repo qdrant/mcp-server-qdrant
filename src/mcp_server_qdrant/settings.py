@@ -42,6 +42,7 @@ class EmbeddingProviderSettings(BaseSettings):
         default=EmbeddingProviderType.FASTEMBED,
         validation_alias="EMBEDDING_PROVIDER",
     )
+    query_prefix: str = Field(default="", validation_alias="EMBEDDING_QUERY_PREFIX")
     model_name: str = Field(
         default="sentence-transformers/all-MiniLM-L6-v2",
         validation_alias="EMBEDDING_MODEL",
