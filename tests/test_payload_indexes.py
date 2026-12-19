@@ -115,6 +115,23 @@ async def test_local_mode_does_not_create_indexes(embedding_provider):
     create_index.assert_not_awaited()
 
 
+async def test_local_mode_does_not_create_indexes_on_new_collection(embedding_provider):
+    """Creating a new local collection must also skip payload index creation."""
+    connector = QdrantConnector(
+        qdrant_url=":memory:",
+        qdrant_api_key=None,
+        collection_name=f"new_local_{uuid.uuid4().hex}",
+        embedding_provider=embedding_provider,
+        field_indexes=INDEXES,
+    )
+    with patch.object(
+        connector._client, "create_payload_index", new=AsyncMock()
+    ) as create_index:
+        await connector.store(Entry(content="hello"))
+
+    create_index.assert_not_awaited()
+
+
 async def test_key_without_write_access_logs_a_warning(embedding_provider, caplog):
     connector = await make_connector(embedding_provider)
     await connector._client.upsert(
