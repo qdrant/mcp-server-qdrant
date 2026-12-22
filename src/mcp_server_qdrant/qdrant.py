@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 from collections.abc import Iterable
@@ -61,6 +62,7 @@ class Entry(BaseModel):
 
     content: str
     metadata: Metadata | None = None
+    score: float | None = None
 
 
 class SearchResults(list[Entry]):
@@ -90,6 +92,8 @@ class QdrantConnector:
                             the collection name to be provided.
     :param embedding_provider: The embedding provider to use.
     :param qdrant_local_path: The path to the storage directory for the Qdrant client, if local mode is used.
+    :param deduplicate: If True, point IDs are derived from the content and metadata, so storing the same
+                        entry twice overwrites it instead of creating a duplicate.
     """
 
     def __init__(
@@ -100,6 +104,7 @@ class QdrantConnector:
         embedding_provider: EmbeddingProvider,
         qdrant_local_path: str | None = None,
         field_indexes: dict[str, models.PayloadSchemaType] | None = None,
+        deduplicate: bool = False,
     ):
         self._qdrant_url = qdrant_url.rstrip("/") if qdrant_url else None
         if self._qdrant_url and _has_path_but_no_port(self._qdrant_url):
@@ -116,6 +121,7 @@ class QdrantConnector:
             location=qdrant_url, api_key=qdrant_api_key, path=qdrant_local_path
         )
         self._field_indexes = field_indexes
+        self._deduplicate = deduplicate
         # Local mode ignores payload indexes: it never reports them and warns
         # every time one is created.
         self._is_local = qdrant_local_path is not None or qdrant_url == ":memory:"
@@ -174,7 +180,7 @@ class QdrantConnector:
             collection_name=collection_name,
             points=[
                 models.PointStruct(
-                    id=uuid.uuid4().hex,
+                    id=self._point_id(entry),
                     vector={vector_name: embeddings[0]},
                     payload=payload,
                 )
@@ -188,6 +194,7 @@ class QdrantConnector:
         collection_name: str | None = None,
         limit: int = 10,
         query_filter: models.Filter | None = None,
+        score_threshold: float | None = None,
     ) -> SearchResults:
         """
         Find points in the Qdrant collection. If there are no entries found, an empty list is returned.
@@ -198,6 +205,7 @@ class QdrantConnector:
                                 the default collection is used.
         :param limit: The maximum number of entries to return.
         :param query_filter: The filter to apply to the query, if any.
+        :param score_threshold: Minimal score a result must have to be returned, if any.
 
         :return: The entries found.
         """
@@ -224,6 +232,7 @@ class QdrantConnector:
             using=vector_name,
             limit=limit,
             query_filter=query_filter,
+            score_threshold=score_threshold,
         )
 
         results = SearchResults()
@@ -233,7 +242,11 @@ class QdrantConnector:
                 results.skipped += 1
                 continue
             results.append(
-                Entry(content=payload["document"], metadata=payload.get("metadata"))
+                Entry(
+                    content=payload["document"],
+                    metadata=payload.get("metadata"),
+                    score=point.score,
+                )
             )
         if results.skipped:
             logger.warning(
@@ -295,6 +308,17 @@ class QdrantConnector:
             "come from EMBEDDING_MODEL: use the model the collection was created with, "
             "or use a different collection."
         )
+
+    def _point_id(self, entry: Entry) -> str:
+        """
+        Generate the ID of the point to store. Random by default, deterministic if deduplication is enabled.
+        :param entry: The entry to generate the ID for.
+        :return: The point ID.
+        """
+        if not self._deduplicate:
+            return uuid.uuid4().hex
+        key = json.dumps([entry.content, entry.metadata], sort_keys=True)
+        return uuid.uuid5(uuid.NAMESPACE_OID, key).hex
 
     async def _create_missing_indexes(
         self, collection_name: str, collection_info: models.CollectionInfo
