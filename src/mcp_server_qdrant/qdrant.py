@@ -353,6 +353,7 @@ class QdrantConnector:
         vector_size = self._embedding_provider.get_vector_size()
         vector_name = self._embedding_provider.get_vector_name()
 
+        created = False
         try:
             await self._client.create_collection(
                 collection_name=collection_name,
@@ -363,6 +364,7 @@ class QdrantConnector:
                     )
                 },
             )
+            created = True
         except ValueError as e:
             # Local mode raises ValueError("Collection ... already exists")
             # when another caller wins the race between us. Treat as success.
@@ -373,9 +375,14 @@ class QdrantConnector:
             if e.status_code != 409:
                 raise
 
-        # Creating a payload index that already exists succeeds, so callers
-        # that lost the race above can safely repeat this.
-        if self._field_indexes:
+        if not created:
+            collection_info = await self._get_collection(collection_name)
+            if collection_info is not None:
+                self._check_vectors(collection_name, collection_info)
+                await self._create_missing_indexes(collection_name, collection_info)
+            return
+
+        if self._field_indexes and not self._is_local:
             for field_name, field_type in self._field_indexes.items():
                 await self._client.create_payload_index(
                     collection_name=collection_name,
