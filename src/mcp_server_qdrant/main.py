@@ -48,6 +48,11 @@ def main():
     args = parser.parse_args()
 
     apply_deprecated_env_vars()
+    if args.transport == "stdio":
+        # FastMCP's startup banner runs a synchronous PyPI update check before
+        # stdio is opened, which can push cold-start latency past client
+        # handshake/discovery timeouts. Respect an explicit user override.
+        os.environ.setdefault("FASTMCP_SHOW_SERVER_BANNER", "false")
 
     # Import is done here to make sure environment variables are loaded
     # only after we make the changes.
