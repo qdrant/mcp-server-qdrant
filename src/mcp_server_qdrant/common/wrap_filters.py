@@ -19,7 +19,9 @@ def wrap_filters(
 
     @wraps(original_func)
     def wrapper(*args, **kwargs):
-        # Start with fixed values
+        if args:
+            kwargs = new_signature.bind(*args, **kwargs).arguments
+
         filter_values = {}
 
         for field_name in filterable_fields:
