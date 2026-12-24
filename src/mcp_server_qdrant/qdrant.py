@@ -5,7 +5,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
@@ -66,8 +66,8 @@ class Entry(BaseModel):
 class SearchResults(list[Entry]):
     """
     The entries found by a search. It is a plain list of entries, plus the
-    number of matching points that were skipped because their payload has no
-    "document" field.
+    number of matching points that were skipped because their payload is missing
+    a valid "document" field or has invalid "metadata".
     """
 
     def __init__(self, entries: Iterable[Entry] = (), skipped: int = 0):
@@ -191,8 +191,8 @@ class QdrantConnector:
     ) -> SearchResults:
         """
         Find points in the Qdrant collection. If there are no entries found, an empty list is returned.
-        Points without a "document" field in their payload are skipped and counted in
-        ``SearchResults.skipped``.
+        Points with a missing or invalid "document" field, or invalid "metadata",
+        are skipped and counted in ``SearchResults.skipped``.
         :param query: The query to use for the search.
         :param collection_name: The name of the collection to search in, optional. If not provided,
                                 the default collection is used.
@@ -232,12 +232,17 @@ class QdrantConnector:
             if "document" not in payload:
                 results.skipped += 1
                 continue
-            results.append(
-                Entry(content=payload["document"], metadata=payload.get("metadata"))
-            )
+            try:
+                entry = Entry(
+                    content=payload["document"], metadata=payload.get("metadata")
+                )
+            except ValidationError:
+                results.skipped += 1
+                continue
+            results.append(entry)
         if results.skipped:
             logger.warning(
-                "Skipped %d point(s) without a 'document' payload field in collection %r",
+                "Skipped %d point(s) with invalid document or metadata payloads in collection %r",
                 results.skipped,
                 collection_name,
             )
