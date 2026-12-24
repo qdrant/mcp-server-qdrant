@@ -156,8 +156,8 @@ class QdrantMCPServer(FastMCP):
         """
         return (
             f"Note: {skipped} matching point(s) were left out because their payloads "
-            "have no 'document' field. This tool only returns points that store "
-            "their text in that field."
+            "have a missing or invalid 'document' field or invalid 'metadata'. "
+            "This tool requires a text document and metadata that is an object or null."
         )
 
     def setup_tools(self):
