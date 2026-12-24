@@ -7,6 +7,7 @@ from xml.sax.saxutils import escape
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.utilities.logging import get_logger
+from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field
 from pydantic_core import from_json
 from qdrant_client import models
@@ -286,7 +287,15 @@ class QdrantMCPServer(FastMCP):
         self.tool(
             find_foo,
             name="qdrant-find",
+            title="Find Memories in Qdrant",
             description=self.tool_settings.tool_find_description,
+            annotations=ToolAnnotations(
+                title="Find Memories in Qdrant",
+                read_only_hint=True,
+                destructive_hint=False,
+                idempotent_hint=True,
+                open_world_hint=False,
+            ),
         )
 
         if not self.qdrant_settings.read_only:
@@ -294,5 +303,13 @@ class QdrantMCPServer(FastMCP):
             self.tool(
                 store_foo,
                 name="qdrant-store",
+                title="Store Memory in Qdrant",
                 description=self.tool_settings.tool_store_description,
+                annotations=ToolAnnotations(
+                    title="Store Memory in Qdrant",
+                    read_only_hint=False,
+                    destructive_hint=False,
+                    idempotent_hint=False,
+                    open_world_hint=False,
+                ),
             )
