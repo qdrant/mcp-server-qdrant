@@ -384,3 +384,58 @@ async def test_error_with_message_is_unchanged(
         str(excinfo.value)
         == f"Error calling tool '{tool}': All connection attempts failed"
     )
+
+
+async def test_tools_expose_mcp_annotations():
+    class _DummyEmbeddingProvider:
+        async def embed_documents(self, documents: list[str]) -> list[list[float]]:
+            return [[0.0] * 4 for _ in documents]
+
+        async def embed_query(self, query: str) -> list[float]:
+            return [0.0] * 4
+
+        def get_vector_name(self) -> str:
+            return "dummy"
+
+        def get_vector_size(self) -> int:
+            return 4
+
+    server = QdrantMCPServer(
+        tool_settings=ToolSettings(),
+        qdrant_settings=QdrantSettings(QDRANT_URL=":memory:"),
+        embedding_provider=_DummyEmbeddingProvider(),
+    )
+    async with Client(server) as client:
+        tools = {t.name: t for t in await client.list_tools()}
+
+    find_tool = tools["qdrant-find"]
+    assert find_tool.title == "Find Memories in Qdrant"
+    assert find_tool.annotations is not None
+    assert find_tool.annotations.title == "Find Memories in Qdrant"
+    assert find_tool.annotations.read_only_hint is True
+    assert find_tool.annotations.destructive_hint is False
+    assert find_tool.annotations.idempotent_hint is True
+    assert find_tool.annotations.open_world_hint is False
+    assert find_tool.annotations.model_dump(by_alias=True, exclude_none=True) == {
+        "title": "Find Memories in Qdrant",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    }
+
+    store_tool = tools["qdrant-store"]
+    assert store_tool.title == "Store Memory in Qdrant"
+    assert store_tool.annotations is not None
+    assert store_tool.annotations.title == "Store Memory in Qdrant"
+    assert store_tool.annotations.read_only_hint is False
+    assert store_tool.annotations.destructive_hint is False
+    assert store_tool.annotations.idempotent_hint is False
+    assert store_tool.annotations.open_world_hint is False
+    assert store_tool.annotations.model_dump(by_alias=True, exclude_none=True) == {
+        "title": "Store Memory in Qdrant",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    }
