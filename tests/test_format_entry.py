@@ -74,3 +74,8 @@ def test_format_entry_keeps_format_for_plain_values(server):
         formatted
         == '<entry><content>hello</content><metadata>{"k": "v"}</metadata></entry>'
     )
+
+
+def test_format_entry_keeps_non_ascii_metadata_readable(server):
+    formatted = server.format_entry(Entry(content="メモ", metadata={"都市": "東京"}))
+    assert '<metadata>{"都市": "東京"}</metadata>' in formatted
