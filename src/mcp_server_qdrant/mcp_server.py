@@ -143,7 +143,10 @@ class QdrantMCPServer(FastMCP):
         Content and metadata are XML-escaped so stored values cannot inject the
         formatter's own tags (``</content>``, ``<metadata>`` and so on).
         """
-        entry_metadata = json.dumps(entry.metadata) if entry.metadata else ""
+        # Keep non-English text as is, not as \uXXXX escapes.
+        entry_metadata = (
+            json.dumps(entry.metadata, ensure_ascii=False) if entry.metadata else ""
+        )
         return (
             f"<entry><content>{escape(entry.content)}</content>"
             f"<metadata>{escape(entry_metadata)}</metadata></entry>"
