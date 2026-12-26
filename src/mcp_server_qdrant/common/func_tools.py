@@ -8,13 +8,12 @@ def make_partial_function(original_func: Callable, fixed_values: dict) -> Callab
 
     @wraps(original_func)
     def wrapper(*args, **kwargs):
-        # Start with fixed values
-        bound_args = dict(fixed_values)
-
-        # Bind positional/keyword args from caller
+        # Caller arguments first, then the fixed values, so a keyword argument
+        # that names a fixed parameter cannot replace its pinned value.
+        bound_args = dict(kwargs)
         for name, value in zip(remaining_params, args):
             bound_args[name] = value
-        bound_args.update(kwargs)
+        bound_args.update(fixed_values)
 
         return original_func(**bound_args)
 
