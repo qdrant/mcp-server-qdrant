@@ -1,4 +1,5 @@
 import inspect
+import keyword
 from functools import wraps
 from typing import Annotated, Callable, Optional
 
@@ -16,15 +17,16 @@ def wrap_filters(
     """
 
     sig = inspect.signature(original_func)
+    field_by_parameter: dict[str, str] = {}
 
     @wraps(original_func)
     def wrapper(*args, **kwargs):
         # Start with fixed values
         filter_values = {}
 
-        for field_name in filterable_fields:
-            if field_name in kwargs:
-                filter_values[field_name] = kwargs.pop(field_name)
+        for parameter_name, field_name in field_by_parameter.items():
+            if parameter_name in kwargs:
+                filter_values[field_name] = kwargs.pop(parameter_name)
 
         query_filter = make_filter(filterable_fields, filter_values)
 
@@ -44,8 +46,17 @@ def wrap_filters(
     optional_new_params = []
 
     # Create a new signature parameters from `filterable_fields`
-    for field in filterable_fields.values():
-        field_name = field.name
+    for index, field in enumerate(filterable_fields.values()):
+        # A payload path like source.lang is valid in Qdrant and MCP, but
+        # inspect.Parameter needs a Python identifier. Keep the path as the alias.
+        name = field.name
+        if not name.isidentifier() or keyword.iskeyword(name):
+            name = f"filter_{index}"
+            while name in filterable_fields or name in sig.parameters:
+                name += "_"
+        field_by_parameter[name] = field.name
+        field_info = Field(alias=field.name, description=field.description)
+
         field_type: type
         if field.field_type == "keyword":
             field_type = str
@@ -66,19 +77,17 @@ def wrap_filters(
             field_type = list[field_type]  # type: ignore
 
         if field.required:
-            annotation = Annotated[field_type, Field(description=field.description)]  # type: ignore
+            annotation = Annotated[field_type, field_info]  # type: ignore
             parameter = inspect.Parameter(
-                name=field_name,
+                name=name,
                 kind=inspect.Parameter.POSITIONAL_OR_KEYWORD,
                 annotation=annotation,
             )
             required_new_params.append(parameter)
         else:
-            annotation = Annotated[  # type: ignore
-                Optional[field_type], Field(description=field.description)
-            ]
+            annotation = Annotated[Optional[field_type], field_info]  # type: ignore
             parameter = inspect.Parameter(
-                name=field_name,
+                name=name,
                 kind=inspect.Parameter.POSITIONAL_OR_KEYWORD,
                 default=None,
                 annotation=annotation,

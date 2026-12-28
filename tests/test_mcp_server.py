@@ -140,6 +140,74 @@ async def test_typed_filters_become_tool_parameters(embedding_provider_settings)
             await client.call_tool("qdrant-find", {"query": "asyncio", "year": "abc"})
 
 
+@pytest.mark.parametrize("kind_field", ["doc-type", "class"])
+async def test_filter_names_preserve_metadata_paths(
+    embedding_provider_settings, kind_field
+):
+    fields = [
+        FilterableField(
+            name="source.lang",
+            description="Source language",
+            field_type="keyword",
+            condition="==",
+            required=True,
+        ),
+        FilterableField(
+            name=kind_field, description="Kind", field_type="keyword", condition="any"
+        ),
+        FilterableField(
+            name="filter_0", description="Year", field_type="integer", condition=">="
+        ),
+    ]
+    server = make_server(
+        embedding_provider_settings, COLLECTION_NAME="docs", filterable_fields=fields
+    )
+    async with Client(server) as client:
+        find = schema_of(await client.list_tools(), "qdrant-find")
+        assert set(find["properties"]) == {
+            "query",
+            "source.lang",
+            kind_field,
+            "filter_0",
+        }
+        assert set(find["required"]) == {"query", "source.lang"}
+        with pytest.raises(ToolError):
+            await client.call_tool("qdrant-find", {"query": "docs"})
+
+        for lang, kind, year in [
+            ("en", "book", 2025),
+            ("fr", "book", 2025),
+            ("en", "note", 2025),
+            ("en", "book", 2010),
+        ]:
+            await client.call_tool(
+                "qdrant-store",
+                {
+                    "information": f"{lang} {kind} {year}",
+                    "metadata": {
+                        "source": {"lang": lang},
+                        kind_field: kind,
+                        "filter_0": year,
+                    },
+                },
+            )
+
+        result = await client.call_tool(
+            "qdrant-find",
+            {
+                "query": "docs",
+                "source.lang": "en",
+                kind_field: ["book"],
+                "filter_0": 2020,
+            },
+        )
+        text = text_of(result)
+        assert "en book 2025" in text
+        assert "fr book" not in text
+        assert "en note" not in text
+        assert "en book 2010" not in text
+
+
 async def test_except_filter_condition(embedding_provider_settings):
     fields = [
         FilterableField(
