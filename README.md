@@ -58,6 +58,16 @@ Configuration is done via environment variables. The only command-line argument 
 | `TOOL_FIND_DESCRIPTION`  | Custom description for the find tool                                | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `QDRANT_SEARCH_LIMIT`    | Maximum number of results to return from search                     | `10`                                                              |
 | `QDRANT_READ_ONLY`       | Enable read-only mode (disables `qdrant-store` tool)                | `false`                                                           |
+| `FILTERABLE_FIELDS`      | JSON array of metadata fields to index and optionally filter on     | None                                                              |
+
+Use the metadata path as the filter name, including dots for nested fields. For example, for entries
+stored with `"metadata": {"source": {"lang": "en"}}`, set `FILTERABLE_FIELDS` to
+
+```json
+[{"name": "source.lang", "description": "Source language", "field_type": "keyword", "condition": "=="}]
+```
+
+With a fixed collection, call `qdrant-find` with `{"query": "books", "source.lang": "en"}` to search English entries.
 
 ### FastMCP Environment Variables
 
