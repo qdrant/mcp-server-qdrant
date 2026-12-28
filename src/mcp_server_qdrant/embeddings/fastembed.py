@@ -12,7 +12,8 @@ class FastEmbedProvider(EmbeddingProvider):
     :param model_name: The name of the FastEmbed model to use.
     """
 
-    def __init__(self, model_name: str):
+    def __init__(self, model_name: str, query_prefix: str = ""):
+        self.query_prefix = query_prefix
         self.model_name = model_name
         self.embedding_model = TextEmbedding(model_name)
 
@@ -30,7 +31,7 @@ class FastEmbedProvider(EmbeddingProvider):
         # Run in a thread pool since FastEmbed is synchronous
         loop = asyncio.get_event_loop()
         embeddings = await loop.run_in_executor(
-            None, lambda: list(self.embedding_model.query_embed([query]))
+            None, lambda: list(self.embedding_model.query_embed([self.query_prefix + query]))
         )
         return embeddings[0].tolist()
 
