@@ -1,3 +1,4 @@
+import copy
 import logging
 import uuid
 from collections.abc import Iterable
@@ -119,6 +120,25 @@ class QdrantConnector:
         # Local mode ignores payload indexes: it never reports them and warns
         # every time one is created.
         self._is_local = qdrant_local_path is not None or qdrant_url == ":memory:"
+        self._incompatible_hint = (
+            "The vector name and size come from EMBEDDING_MODEL: use the model the "
+            "collection was created with, or use a different collection."
+        )
+
+    def for_images(
+        self, embedding_provider: EmbeddingProvider, collection_name: str | None
+    ) -> "QdrantConnector":
+        """
+        A connector for the image collection. It shares this connector's client,
+        because in local mode only one client can open the storage folder.
+        """
+        connector = copy.copy(self)
+        connector._embedding_provider = embedding_provider
+        connector._default_collection_name = collection_name
+        connector._incompatible_hint = (
+            "Images need a collection of their own: use a different collection."
+        )
+        return connector
 
     def connection_error_message(self, error: BaseException) -> str | None:
         """
@@ -151,12 +171,19 @@ class QdrantConnector:
         response = await self._client.get_collections()
         return [collection.name for collection in response.collections]
 
-    async def store(self, entry: Entry, *, collection_name: str | None = None):
+    async def store(
+        self,
+        entry: Entry,
+        *,
+        collection_name: str | None = None,
+        to_embed: str | None = None,
+    ):
         """
         Store some information in the Qdrant collection, along with the specified metadata.
         :param entry: The entry to store in the Qdrant collection.
         :param collection_name: The name of the collection to store the information in, optional. If not provided,
                                 the default collection is used.
+        :param to_embed: What to embed instead of the entry's content, such as the path of an image.
         """
         collection_name = collection_name or self._default_collection_name
         assert collection_name is not None
@@ -165,7 +192,9 @@ class QdrantConnector:
         # Embed the document
         # ToDo: instead of embedding text explicitly, use `models.Document`,
         # it should unlock usage of server-side inference.
-        embeddings = await self._embedding_provider.embed_documents([entry.content])
+        embeddings = await self._embedding_provider.embed_documents(
+            [to_embed or entry.content]
+        )
 
         # Add to Qdrant
         vector_name = self._embedding_provider.get_vector_name()
@@ -291,9 +320,7 @@ class QdrantConnector:
         raise IncompatibleCollectionError(
             f"Collection '{collection_name}' does not match the embedding model this "
             f"server uses. The server needs a vector named '{expected_name}' with size "
-            f"{expected_size}, but the collection has {found}. The vector name and size "
-            "come from EMBEDDING_MODEL: use the model the collection was created with, "
-            "or use a different collection."
+            f"{expected_size}, but the collection has {found}. {self._incompatible_hint}"
         )
 
     async def _create_missing_indexes(

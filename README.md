@@ -34,6 +34,8 @@ It acts as a semantic memory layer on top of the Qdrant database.
                                    If there is a default collection name, this field is not enabled.
    - Returns: Information stored in the Qdrant database as separate messages
 
+Two more tools, `qdrant-store-image` and `qdrant-find-image`, are off by default. See [Image memory](#image-memory).
+
 ## Environment Variables
 
 Configuration is done via environment variables. The only command-line argument is `--transport`, used to select the [transport protocol](#transport-protocols).
@@ -57,7 +59,46 @@ Configuration is done via environment variables. The only command-line argument 
 | `TOOL_STORE_DESCRIPTION` | Custom description for the store tool                               | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `TOOL_FIND_DESCRIPTION`  | Custom description for the find tool                                | See default in [`settings.py`](src/mcp_server_qdrant/settings.py) |
 | `QDRANT_SEARCH_LIMIT`    | Maximum number of results to return from search                     | `10`                                                              |
-| `QDRANT_READ_ONLY`       | Enable read-only mode (disables `qdrant-store` tool)                | `false`                                                           |
+| `QDRANT_READ_ONLY`       | Enable read-only mode (disables the store tools)                    | `false`                                                           |
+
+### Image memory
+
+With image memory, an assistant can store an image, find it later by describing what it shows, and get the image
+itself back. To turn it on, set a folder to keep the images in, and the folders that images may be stored from:
+
+```shell
+QDRANT_URL="http://localhost:6333" \
+COLLECTION_NAME="my-collection" \
+QDRANT_IMAGE_FOLDER="$HOME/.qdrant-images" \
+QDRANT_IMAGE_SOURCE_FOLDERS="$HOME/Pictures:$HOME/Screenshots" \
+uvx mcp-server-qdrant
+```
+
+| Name                           | Description                                                                                                                                | Default Value              |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|----------------------------|
+| `QDRANT_IMAGE_FOLDER`          | Folder to keep the images in. Setting it turns the image tools on.                                                                         | None                       |
+| `QDRANT_IMAGE_SOURCE_FOLDERS`  | Folders that images may be stored from, subfolders included, separated by `:` (`;` on Windows). Required unless `QDRANT_READ_ONLY` is set. | None                       |
+| `QDRANT_IMAGE_COLLECTION_NAME` | Collection for the images. It can't be the same as `COLLECTION_NAME`.                                                                      | `<COLLECTION_NAME>-images` |
+| `QDRANT_IMAGE_MAX_SIZE_MB`     | Largest image to store, and the most image data to return from one search                                                                  | `10`                       |
+| `QDRANT_IMAGE_SEARCH_LIMIT`    | Maximum number of images to return from search                                                                                             | `3`                        |
+
+- `qdrant-store-image` takes the `path` of a PNG, JPEG, WebP or GIF file and optional `metadata`. It copies the file to
+  `QDRANT_IMAGE_FOLDER` and saves the name of the copy in the metadata, as `image_path`.
+- `qdrant-find-image` takes a `query` and returns the best matches, each with its metadata.
+- Both also take a `collection_name` if neither `COLLECTION_NAME` nor `QDRANT_IMAGE_COLLECTION_NAME` is set. Filters on
+  metadata work as they do for `qdrant-find`.
+
+Paths are on the machine, or in the container, that runs the server. The images aren't stored in Qdrant, so back up the
+folder together with the collection.
+
+The tools use the CLIP models `Qdrant/clip-ViT-B-32-vision` and `Qdrant/clip-ViT-B-32-text`. Each is downloaded and
+loaded the first time it is needed: about 600 MB to download, and about 900 MB of extra memory once both are loaded.
+
+> [!NOTE]
+> CLIP matches what an image looks like, and is poor at reading text in it. It can find "a login page with an error
+> message", but not tell apart two terminal screenshots with different errors. Put details like that in
+> `metadata`, which is returned with the image and can be filtered on.
+> A search always returns the closest images, even if none of them fits.
 
 ### FastMCP Environment Variables
 
@@ -533,7 +574,14 @@ collections](https://qdrant.tech/documentation/security/#read-only-api-key). On 
 
 `qdrant-find` puts the stored text in the model's context. Anyone who can write to the collection can store text that
 tries to give the model instructions (prompt injection). If other people or tools write to a collection, treat its
-content as untrusted, and use `QDRANT_READ_ONLY=true` when the model only needs to search it.
+content as untrusted, and use `QDRANT_READ_ONLY=true` when the model only needs to search it. The same goes for images
+returned by `qdrant-find-image`.
+
+### The image tools only read the folders you allow
+
+`qdrant-store-image` only reads files inside `QDRANT_IMAGE_SOURCE_FOLDERS`, and `qdrant-find-image` only returns files
+inside `QDRANT_IMAGE_FOLDER`. Symbolic links that lead out of these folders are refused, and so are files that aren't
+images. The model can store, and then see, any image in the source folders, so list only folders you want it to see.
 
 ### Reporting a vulnerability
 
