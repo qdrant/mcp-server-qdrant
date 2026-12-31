@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -13,6 +15,16 @@ DEFAULT_TOOL_FIND_DESCRIPTION = (
     " - Find memories by their content \n"
     " - Access memories for further analysis \n"
     " - Get some personal information about the user"
+)
+
+STORE_IMAGE_DESCRIPTION = (
+    "Keep an image file for later use, when you are asked to remember an image. "
+    "The file must be inside one of the folders the user has allowed."
+)
+FIND_IMAGE_DESCRIPTION = (
+    "Look up stored images by describing what they show. Returns the images themselves "
+    "with their metadata, best match first. The best match may still be a poor one, so "
+    "check that the images fit the description."
 )
 
 METADATA_PATH = "metadata"
@@ -136,3 +148,32 @@ class QdrantSettings(BaseSettings):
                     "If 'local_path' is set, 'location' and 'api_key' must be None."
                 )
         return self
+
+
+class ImageSettings(BaseSettings):
+    """
+    Configuration for the image tools, which are off unless `folder` is set.
+    """
+
+    folder: str | None = Field(default=None, validation_alias="QDRANT_IMAGE_FOLDER")
+    source_folders: str = Field(
+        default="", validation_alias="QDRANT_IMAGE_SOURCE_FOLDERS"
+    )
+    collection_name: str | None = Field(
+        default=None, validation_alias="QDRANT_IMAGE_COLLECTION_NAME"
+    )
+    max_size_mb: float = Field(
+        default=10, gt=0, validation_alias="QDRANT_IMAGE_MAX_SIZE_MB"
+    )
+    search_limit: int = Field(
+        default=3, gt=0, validation_alias="QDRANT_IMAGE_SEARCH_LIMIT"
+    )
+
+    def source_folder_paths(self) -> list[Path]:
+        """
+        The folders in `source_folders`, which is written like PATH: separated by
+        ":", or ";" on Windows. Empty parts are dropped: as a path, "" would mean the
+        current directory.
+        """
+        parts = self.source_folders.split(os.pathsep)
+        return [Path(part.strip()).expanduser() for part in parts if part.strip()]
